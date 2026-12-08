@@ -39,30 +39,28 @@ public class FixedWindowRateLimiter {
 
     /** Counts one event and reports whether the key is now over {@code limit}. */
     public Status hit(String key, int limit) {
-        Window window = current(key, true);
+        Window window = current(key);
         int count = window.count().incrementAndGet();
         return status(window, count > limit);
     }
 
-    /** Reports whether the key has already used up {@code limit}, without counting. */
-    public Status check(String key, int limit) {
-        Window window = current(key, false);
-        return window == null ? new Status(false, Duration.ZERO) : status(window, window.count().get() >= limit);
+    /** Takes back one counted event, e.g. an attempt that turned out to be allowed. */
+    public void release(String key) {
+        Window window = windows.get(key);
+        if (window != null) {
+            window.count().updateAndGet(count -> Math.max(0, count - 1));
+        }
     }
 
     public void reset(String key) {
         windows.remove(key);
     }
 
-    private Window current(String key, boolean create) {
+    private Window current(String key) {
         if (operations.incrementAndGet() % SWEEP_EVERY == 0) {
             sweep();
         }
         Instant now = clock.instant();
-        if (!create) {
-            Window window = windows.get(key);
-            return window == null || isExpired(window, now) ? null : window;
-        }
         return windows.compute(key, (k, window) ->
                 window == null || isExpired(window, now) ? new Window(now, new AtomicInteger()) : window);
     }
