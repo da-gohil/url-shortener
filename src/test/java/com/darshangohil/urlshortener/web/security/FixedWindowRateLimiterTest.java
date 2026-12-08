@@ -52,12 +52,13 @@ class FixedWindowRateLimiterTest {
     }
 
     @Test
-    void checkDoesNotCount() {
-        limiter.hit("k", 2);
-        assertThat(limiter.check("k", 2).limited()).isFalse();
-        assertThat(limiter.check("k", 2).limited()).isFalse();
-        limiter.hit("k", 2);
-        assertThat(limiter.check("k", 2).limited()).isTrue();
+    void releaseGivesOneEventBackButNeverGoesBelowZero() {
+        limiter.release("k");                 // nothing counted yet: no effect
+        limiter.hit("k", 1);
+        limiter.release("k");
+        limiter.release("k");
+        assertThat(limiter.hit("k", 1).limited()).isFalse();
+        assertThat(limiter.hit("k", 1).limited()).isTrue();
     }
 
     @Test
@@ -65,7 +66,7 @@ class FixedWindowRateLimiterTest {
         limiter.hit("k", 1);
         clock.advance(Duration.ofSeconds(9 * 60 + 30));   // 30 seconds left
 
-        assertThat(limiter.check("k", 1).retryAfterMinutes()).isEqualTo(1);
+        assertThat(limiter.hit("k", 1).retryAfterMinutes()).isEqualTo(1);
     }
 
     @Test

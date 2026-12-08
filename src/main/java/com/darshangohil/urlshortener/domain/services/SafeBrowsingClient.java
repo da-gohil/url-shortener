@@ -5,10 +5,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -21,6 +23,7 @@ public class SafeBrowsingClient {
 
     private static final Logger log = LoggerFactory.getLogger(SafeBrowsingClient.class);
     static final String ENDPOINT = "https://safebrowsing.googleapis.com/v4/threatMatches:find";
+    private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
     private final RestClient restClient;
     private final UrlSafetyProperties properties;
@@ -28,7 +31,15 @@ public class SafeBrowsingClient {
     // two constructors, so Spring needs telling which one to use
     @Autowired
     public SafeBrowsingClient(UrlSafetyProperties properties) {
-        this(RestClient.builder(), properties);
+        this(RestClient.builder().requestFactory(withTimeouts()), properties);
+    }
+
+    /** Same limit as the reachability check, so a slow Google can't hold a request open. */
+    private static SimpleClientHttpRequestFactory withTimeouts() {
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(TIMEOUT);
+        factory.setReadTimeout(TIMEOUT);
+        return factory;
     }
 
     /** Takes a builder so tests can bind a mock server to it. */

@@ -21,6 +21,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
@@ -113,7 +114,12 @@ public class ShortUrlService {
         return shortKey;
     }
 
-    @Transactional
+    /**
+     * Runs without a transaction: the reachability check can wait on a remote server for
+     * a minute, and holding a pooled database connection that long lets a few slow URLs
+     * stall every redirect. {@code save} opens its own short transaction.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ShortUrlDto createShortUrl(CreateShortUrlCmd cmd) {
         urlSafetyPolicy.check(cmd.originalUrl());
 

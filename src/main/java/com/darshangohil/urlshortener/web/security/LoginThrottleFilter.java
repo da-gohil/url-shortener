@@ -31,7 +31,7 @@ public class LoginThrottleFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
-        var status = loginThrottle.status(request.getParameter("email"), request.getRemoteAddr());
+        var status = loginThrottle.attempt(request.getParameter("email"), request.getRemoteAddr());
         if (status.limited()) {
             response.sendRedirect(request.getContextPath() + "/login?locked=" + status.retryAfterMinutes());
             return;

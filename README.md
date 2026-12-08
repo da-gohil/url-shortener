@@ -1,83 +1,93 @@
 # URL Shortener
 
-A URL shortener built with Spring Boot, Spring Security, Spring Data JPA, Thymeleaf and PostgreSQL. It turns long links into short `/s/{key}` links. Signed-in users can manage their links, and admins get a moderation dashboard. The app is also hardened against the usual ways link shorteners get abused.
+[![CI](https://github.com/da-gohil/url-shortener/actions/workflows/ci.yml/badge.svg)](https://github.com/da-gohil/url-shortener/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Java 25](https://img.shields.io/badge/Java-25-orange)
+![Spring Boot 4.1](https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F)
+![Spring Security 7](https://img.shields.io/badge/Spring%20Security-7-6DB33F)
+![Thymeleaf](https://img.shields.io/badge/Thymeleaf-3-005F0F)
+![Bootstrap 5](https://img.shields.io/badge/Bootstrap-5.3-7952B3)
+![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-336791)
+
+**A URL shortener with accounts, an admin dashboard and the defences a public
+link shortener needs.** It turns long links into short `/s/{key}` links and
+counts every click. Signed-in users keep private links and manage them from one
+page, and admins moderate every link and account from a dashboard with an
+audit log.
+
+Because a link shortener is easy to abuse, every destination is checked before
+it's accepted: it must exist, it must resolve to a public address (no SSRF into
+the server's own network), and it mustn't be on a blocklist. Sign-in,
+sign-up and link creation are rate-limited. It runs on your own computer with
+one command, with PostgreSQL started for you in Docker.
+
+![The My URLs page: link stats, search and filters, and a table of links with edit and delete buttons](docs/images/my-urls.png)
+
+## Contents
+
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Quick start](#quick-start)
+- [How to use it](#how-to-use-it)
+- [Configuration](#configuration)
+- [Tech stack](#tech-stack)
+- [Architecture](#architecture)
+- [Development](#development)
+- [Testing](#testing)
+- [Operations](#operations)
+- [Troubleshooting](#troubleshooting)
+- [Security](#security)
+- [Known limitations](#known-limitations)
+- [License](#license)
 
 ## Features
 
-### For everyone
-- Shorten any public `http(s)` link. Links created without signing in are public and expire after 30 days. The new short link appears straight away with a copy button.
-- The home page lists public links, with pagination and a copy button on each one.
-- An **About** page explains how the service works and what each kind of account can do. Its numbers (guest expiry, guest rate limit) are read from configuration, so they always match the app.
-- Short links redirect to their destination, and each visit counts a click. Clicks are counted with an atomic database update, so simultaneous visits aren't lost.
-
-### For signed-in users
-- **Registration and login.** Passwords are hashed with BCrypt. A new account is signed in straight away and lands on My URLs, with a fresh session that an admin can end like any other. Every sign-up is recorded in the audit log.
-- **Private links** that only their owner can open. For anyone else, a private link returns the same 404 as an unknown key, so it can't be discovered by guessing.
-- **Custom expiry** in days, or never.
-- **My URLs page:**
-  - Stats: links, total clicks, active, expired.
-  - Search by short key or destination; filter by visibility and status; sort by newest, oldest, most clicks or soonest expiry. Filters are kept in the URL, so paging and bookmarks keep them.
-  - Select-all and bulk delete, plus a delete button on each row.
-  - **Editing a link:** make it public or private, and keep, remove or reset its expiry. The destination is fixed, so a link you've already shared keeps going where it went.
-
-### For admins
-Admins can do everything a user can (role hierarchy `ADMIN > USER`), plus:
-
-| Tab | What it does |
+| Area | What you get |
 |---|---|
-| **Overview** | Site-wide totals, a chart of links created per day over the last 14 days (with a table view), and the most-clicked links. |
-| **Links** | Every link, with the same search, filters and sorting, plus a filter by owner (one user or guests). Edit, delete, and **disable/enable**. A disabled link stops redirecting but keeps its record, clicks and short key. |
-| **Users** | Search accounts, see each user's link count, **make/remove admin**, and **disable/enable** accounts. Changes take effect immediately, because the user's live session is ended. An admin can't demote or disable themselves, so there's always at least one admin. |
-| **Audit log** | Who edited, deleted, disabled or changed the role of what, and when. Each entry is written in the same transaction as the change it records. |
+| **Shortening** | Shorten any public `http(s)` link; `https://` can be left off. The new short link appears straight away with a copy button. Links created without signing in are public and expire after 30 days. |
+| **Redirects and clicks** | `/s/{key}` redirects to the destination and counts a click. Clicks are counted with an atomic database update, so simultaneous visits aren't lost. |
+| **Public links** | The home page lists every public link, with pagination and a copy button on each one. |
+| **Accounts** | Registration and sign-in, with BCrypt-hashed passwords. A new account is signed in straight away and lands on *My URLs*. Every sign-up is recorded in the audit log. |
+| **Private links** | Only their owner can open them. For anyone else a private link returns the same 404 as an unknown key, so it can't be found by guessing. |
+| **Expiry** | Signed-in users choose an expiry in days, or never. |
+| **My URLs** | Stats (links, total clicks, active, expired); search by short key or destination; filter by visibility and status; sort by newest, oldest, most clicks or soonest expiry. Filters live in the URL, so paging and bookmarks keep them. Select-all and bulk delete, plus a delete button on each row. |
+| **Editing a link** | Make it public or private, and keep, remove or reset its expiry. The destination is fixed, so a link you've already shared keeps going where it went. |
+| **Admin: Overview** | Site-wide totals, a chart of links created per day over the last 14 days (with a table view), and the most-clicked links. |
+| **Admin: Links** | Every link, with the same search, filters and sorting, plus a filter by owner (one user or guests). Edit, delete, and **disable/enable**: a disabled link stops redirecting but keeps its record, clicks and short key. |
+| **Admin: Users** | Search accounts, see each user's link count, **make/remove admin**, and **disable/enable** accounts. Changes take effect at once, because the user's live session is ended. An admin can't demote or disable themselves, so there's always at least one admin. |
+| **Admin: Audit log** | Who edited, deleted, disabled or changed the role of what, and when. Each entry is written in the same transaction as the change it records. |
+| **About page** | Explains how the service works and what each kind of account can do. Its numbers (guest expiry, guest rate limit) are read from configuration, so they always match the app. |
+| **Works on any screen** | Every page fits a 390 px phone screen, and works with a keyboard and without JavaScript. |
 
-## Security
+Admins can do everything a user can (role hierarchy `ADMIN > USER`).
 
-- **Authorization in two layers.** URL rules in the security filter chain, and `@PreAuthorize` on the service methods, with ownership checks for editing and deleting links.
-- **SSRF protection.** Before a link is accepted, the server checks that the URL exists. Every host it connects to, including each redirect hop (followed by hand, up to 5), must resolve to a public address. Loopback, private, link-local (including the cloud metadata address `169.254.169.254`), carrier-grade NAT and IPv6 private ranges are all refused.
-- **Unsafe destinations are refused:**
-  - URLs with embedded credentials (`https://yourbank.com@evil.example`).
-  - Links back to this site.
-  - A configurable host blocklist.
-  - Sites flagged by Google Safe Browsing, if you configure an API key.
-- **Rate limits:**
-  - Link creation: 10 attempts an hour per IP for guests, 100 per account for signed-in users.
-  - Registration: 5 attempts an hour per IP. Only attempts that pass form validation count, so typos don't use the allowance up.
-  - Sign-in: locked for 15 minutes after 5 failures for one email or 20 from one IP. The lockout message doesn't reveal whether the account exists.
-- **Password rules:**
-  - 8 characters to 72 bytes (BCrypt's real limit, since emoji and accented letters take several bytes each).
-  - No common passwords, and nothing containing your name or email.
-- **Security headers:** a strict Content-Security-Policy (scripts only from this site; the page can't be framed), plus Referrer-Policy and Permissions-Policy. CSRF protection is on for every form.
+## Screenshots
 
-## Frontend
+| Home | Admin overview |
+|---|---|
+| ![The home page: the shorten form and the list of public links](docs/images/home.png) | ![The admin overview: site totals, links created per day and the most-clicked links](docs/images/admin-overview.png) |
 
-The UI is rendered on the server with Thymeleaf: one layout, with shared fragments for the URL table, filter bar, pager, admin tabs and alerts.
+| Phone |
+|---|
+| <img src="docs/images/phone.png" alt="My URLs on a phone, with stat cards stacked two by two" width="300"> |
 
-- **Works without JavaScript.** Every form submits normally. `app.js` only adds copy buttons, select-all and delete confirmations.
-- **Responsive.** Every page fits a 390px phone screen; wide tables scroll inside their own box instead of widening the page.
-- **Accessible:**
-  - A "Skip to main content" link and a `<main>` landmark.
-  - One `<h1>` per page.
-  - Form errors mark the field invalid and are linked to it with `aria-describedby`.
-  - The pager and every control can be used with a keyboard; buttons repeated on each row say which row they act on.
-  - The admin chart has keyboard-reachable tooltips and a table view.
-- **Safe output.** All values are HTML-escaped (no `th:utext` or inline expressions), and there are no inline scripts, which lets the strict Content-Security-Policy block scripts from anywhere else.
-- Browser tab titles name the page and the site, e.g. "About · URL Shortener".
+All screenshots use the sample data from `db/seed`.
 
-## Tech stack
+## Quick start
 
-Java 25 · Spring Boot 4.1 · Spring Security 7 · Spring Data JPA (Hibernate) · Thymeleaf with Layout Dialect · Bootstrap 5 · PostgreSQL 17 · Flyway · JUnit 5, Mockito and MockMvc
-
-## Getting started
-
-**You need:** JDK 25 and Docker.
+You need **JDK 25** and [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+(or Docker Engine with Compose v2). Maven comes with the project (`./mvnw`).
 
 ```bash
+git clone https://github.com/da-gohil/url-shortener.git
+cd url-shortener
 ./mvnw spring-boot:run
 ```
 
-Spring Boot starts the PostgreSQL container from `compose.yaml` automatically and stops it when the app exits. Flyway creates the schema and loads sample data. Then open <http://localhost:8080>.
-
-### Sample accounts (local development only)
+Spring Boot starts the PostgreSQL container from [compose.yaml](compose.yaml)
+itself and stops it when the app exits. Flyway creates the schema and loads the
+sample data. Open **http://localhost:8080** and sign in with one of the sample
+accounts:
 
 | Email | Password | Role |
 |---|---|---|
@@ -85,35 +95,45 @@ Spring Boot starts the PostgreSQL container from `compose.yaml` automatically an
 | `john.doe@example.com` | `password` | User |
 | `jane.smith@example.com` | `password` | User |
 
-These come from the `V2`/`V3` migrations. Don't run those migrations against a real environment.
+These come from the seed migrations in `src/main/resources/db/seed`, which run
+only because `spring.flyway.locations` includes that folder. Anywhere real, leave
+them out with `SPRING_FLYWAY_LOCATIONS=classpath:db/migration`, so no account with
+a known password is ever created.
 
-## Running the tests
+`curl http://localhost:8080/ping` answers once the app is up. If it doesn't
+start, see [Troubleshooting](#troubleshooting).
 
-The integration tests use the local PostgreSQL database, so start it first:
+## How to use it
 
-```bash
-docker compose up -d
-./mvnw test
-```
-
-Tests that write data roll back or clean up after themselves. A few tests of the URL checker call real websites and are skipped by default. Run them with:
-
-```bash
-./mvnw test -Dtest=UrlExistenceValidatorTest -Dnetwork.tests=true
-```
+1. **Shorten a link** from the home page, signed in or not. Signed out, the link
+   is public and expires in 30 days.
+2. **Register** to keep links private and choose their expiry. You're signed in
+   straight away.
+3. **Manage your links** under *My URLs*: search, filter, edit visibility and
+   expiry, or delete several at once.
+4. **Share** the short link with the *Copy* button. Each visit counts a click.
+5. **Moderate as an admin** under *Admin Dashboard*: disable a bad link, disable
+   an abusive account, promote another admin, and review the audit log.
 
 ## Configuration
 
-All settings live in `src/main/resources/application.properties`, and any of them can be overridden with an environment variable (e.g. `APP_PAGE_SIZE=20`).
+All settings live in [application.properties](src/main/resources/application.properties).
+Any of them can be overridden with an environment variable, upper-cased with
+dots and dashes turned into underscores (e.g. `APP_PAGE_SIZE=20`).
 
-| Setting | Default | Meaning |
+| Setting | Default | What it does |
 |---|---|---|
 | `app.base-url` | `http://localhost:8080` | Used to build short links, and to spot links back to this site. |
 | `app.default-expiry-in-days` | `30` | Expiry for links created without signing in. |
 | `app.validate-original-url` | `true` | Check that a destination exists before shortening it. |
 | `app.page-size` | `10` | Rows per page in every listing. |
-| `app.url-safety.blocked-hosts` | *(empty)* | Comma-separated hosts (and their subdomains) that can't be shortened. |
-| `app.url-safety.safe-browsing-api-key` | *(empty)* | Google Safe Browsing v4 key; blank turns the lookup off. Set it via `APP_URL_SAFETY_SAFE_BROWSING_API_KEY` rather than committing it. |
+| `app.url-safety.blocked-hosts` | (empty) | Comma-separated hosts (and their subdomains) that can't be shortened. |
+| `app.url-safety.safe-browsing-api-key` | (empty) | Google Safe Browsing v4 key; blank turns the lookup off. Set it via `APP_URL_SAFETY_SAFE_BROWSING_API_KEY` rather than committing it. |
+
+**Rate limits** (in memory, per instance).
+
+| Setting | Default | What it does |
+|---|---|---|
 | `app.rate-limit.anonymous-links-per-hour` | `10` | Link-creation attempts per IP when signed out. |
 | `app.rate-limit.user-links-per-hour` | `100` | Link-creation attempts per signed-in user (admins are exempt). |
 | `app.rate-limit.login-failures-per-account` | `5` | Failed sign-ins for one email before it's locked. |
@@ -121,7 +141,49 @@ All settings live in `src/main/resources/application.properties`, and any of the
 | `app.rate-limit.login-lockout-minutes` | `15` | How long a lock lasts. |
 | `app.rate-limit.registrations-per-ip-per-hour` | `5` | Registration attempts per IP that pass form validation. |
 
-## Project layout
+**Database.** The defaults match [compose.yaml](compose.yaml): database
+`urlshortener-db` on `localhost:5432`, user `postgres`, password `abc123`.
+Override them with `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and
+`SPRING_DATASOURCE_PASSWORD`. These are development credentials; use your own
+anywhere else.
+
+## Tech stack
+
+**Backend**
+
+| | |
+|---|---|
+| Language and framework | Java 25, Spring Boot 4.1 (Web MVC, Security, Data JPA, Validation) |
+| Database | PostgreSQL 17; schema owned by Flyway migrations `V1` to `V7`, validated by Hibernate at startup |
+| Auth | Spring Security 7 form login, BCrypt passwords, role hierarchy, `@PreAuthorize` method security |
+| Queries | Spring Data JPA (Hibernate) with JPA Specifications for search and filters |
+
+**Frontend**
+
+| | |
+|---|---|
+| Rendering | Thymeleaf with Layout Dialect and Spring Security extras, rendered on the server |
+| UI | Bootstrap 5.3 (WebJar), one small `app.js` for copy buttons, select-all and confirmations |
+
+**Infrastructure and quality**
+
+| | |
+|---|---|
+| Local database | Docker Compose, started and stopped by Spring Boot's Docker Compose support |
+| Tests | JUnit 5, Mockito, AssertJ, MockMvc and Spring Security Test, against a real PostgreSQL |
+| CI | GitHub Actions: `./mvnw verify` against PostgreSQL 17 on every push to `main` and every pull request |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser["Browser<br/>HTML forms"] --> Filters["Security filters<br/>sign-in throttle, CSRF, URL rules"]
+    Filters --> Controllers["Controllers<br/>Home, Auth, Admin"]
+    Controllers --> Services["Services<br/>@PreAuthorize, URL safety, audit log"]
+    Services --> DB[("PostgreSQL 17")]
+    Services -.->|"check destination exists"| Web["Destination site"]
+    Services -.->|"optional"| GSB["Google Safe Browsing"]
+```
 
 ```
 src/main/java/com/darshangohil/urlshortener/
@@ -130,25 +192,190 @@ src/main/java/com/darshangohil/urlshortener/
 │   ├── entities/     JPA entities: ShortUrl, User, AuditEvent
 │   ├── models/       DTOs, commands, filters, stats records
 │   ├── repository/   Spring Data repositories and JPA Specifications
+│   ├── exception/    domain errors (not found, unsafe URL, self-modification…)
 │   └── services/     business logic, authorization rules, URL safety, audit log
 └── web/
-    ├── controllers/  Home / My URLs, auth, admin
-    ├── security/     rate limiting and sign-in throttling
-    └── dtos/         form objects
+    ├── controllers/  Home / My URLs, auth, admin, /ping
+    ├── security/     rate limiting, sign-in throttling, sign-in after registration
+    ├── dtos/         form objects
+    └── utils/        filter links, current-user helpers
 src/main/resources/
-├── db/migration/     Flyway migrations V1–V6
+├── db/migration/     Flyway schema migrations V1 and V4 to V7
+├── db/seed/          sample accounts and links (V2, V3), local development only
 ├── templates/        Thymeleaf pages (layout.html decorates the rest) and shared fragments
-└── static/           styles.css, app.js (copy, select-all, confirmations)
+└── static/           styles.css, app.js, favicon.svg
 ```
+
+The rules the code keeps:
+
+- **Authorization in two layers.** URL rules in the security filter chain, and
+  `@PreAuthorize` on the service methods, with ownership checks for editing and
+  deleting links. A controller that forgets a check still can't reach the data.
+- **Private means invisible.** A private link opened by anyone but its owner
+  returns the same 404 as an unknown key.
+- **Every admin action is audited** in the same transaction as the change, so
+  there's never a change without its log entry, or the other way round.
+- **Destinations never change.** Editing a link changes its visibility and
+  expiry only, so a shared short link can't be pointed somewhere else.
+- **Disabling keeps the record.** A disabled link or account stops working but
+  keeps its history, and can be enabled again.
+- **No network calls inside a database transaction.** Checking that a
+  destination exists can take a minute; it runs before the short transaction
+  that saves the link, so slow URLs can't use up the connection pool and stall
+  redirects.
+- **Flyway owns the schema.** Hibernate only validates that the entities match
+  it (`ddl-auto=validate`), so a forgotten migration fails at startup instead of
+  being patched over in development.
+- **No inline scripts or unescaped output.** That's what lets the strict
+  Content-Security-Policy block scripts from anywhere else.
+
+## Development
+
+You need **JDK 25** and Docker.
+
+```bash
+./mvnw spring-boot:run
+```
+
+`spring.thymeleaf.cache=false` is set, so template changes show on a browser
+refresh without a restart.
+
+- **Schema changes** go in a new `src/main/resources/db/migration/V<n>__description.sql`.
+  Never edit an applied migration.
+- **Pages** decorate `templates/layout.html`; the URL table, filter bar, pager,
+  admin tabs and alerts are shared fragments in `templates/fragments/`.
+- **Every page must work without JavaScript.** `app.js` only adds copy buttons,
+  select-all and delete confirmations on top of normal form posts.
+- **Accessibility** is part of each page: one `<h1>`, a skip link and `<main>`
+  landmark, form errors tied to their field with `aria-describedby`, and buttons
+  repeated on each row that say which row they act on.
+- **To try it without the network check** (offline, or with made-up URLs), run
+  with `--app.validate-original-url=false`.
+
+## Testing
+
+The integration tests use the local PostgreSQL database, so start it first:
+
+```bash
+docker compose up -d
+./mvnw test
+```
+
+Tests that write data roll back or clean up after themselves. Flyway builds the
+schema from the migrations on startup, and Hibernate validates the entities
+against it, so a missing migration fails the build. They cover:
+- authorization on every service method, for guests, users and admins
+  (`ShortUrlServiceSecurityTest`, `UserServiceSecurityTest`);
+- ownership: users can't edit or delete each other's links (`OwnershipIntegrationTest`);
+- the SSRF guard on private, loopback, link-local and IPv6 ranges, including
+  each redirect hop (`DestinationGuardTest`, `UrlExistenceValidatorRedirectTest`);
+- the URL safety policy and Safe Browsing client (`UrlSafetyPolicyTest`, `SafeBrowsingClientTest`);
+- rate limits and the sign-in lockout, including a burst of parallel guesses
+  (`FixedWindowRateLimiterTest`, `LoginThrottleTest`);
+- clicks counted correctly under 20 simultaneous visits (`ShortUrlRepositoryIntegrationTest`);
+- the URL check running outside any transaction, and timestamps stored as exact
+  instants (`ShortUrlCreationIntegrationTest`);
+- password rules (`PasswordPolicyTest`);
+- registration and sign-in after sign-up (`RegistrationIntegrationTest`);
+- admin account changes ending live sessions, and the audit log
+  (`AccountAdministrationIntegrationTest`, `AuditLogIntegrationTest`);
+- every controller through MockMvc (`HomeControllerWebTest`, `AuthControllerWebTest`,
+  `AdminControllerWebTest`, `HealthCheckControllerWebTest`).
+
+[CI](.github/workflows/ci.yml) runs `./mvnw verify` against a PostgreSQL 17
+service container on every push to `main` and every pull request.
+
+A few tests of the URL checker call real websites and are skipped by default.
+Run them with:
+
+```bash
+./mvnw test -Dtest=UrlExistenceValidatorTest -Dnetwork.tests=true
+```
+
+## Operations
+
+| Task | Command |
+|---|---|
+| Start the app (and its database) | `./mvnw spring-boot:run` |
+| Check it's up | `curl http://localhost:8080/ping` |
+| Start only the database | `docker compose up -d` |
+| Stop the database | `docker compose stop` |
+| Database shell | `docker compose exec postgres psql -U postgres -d urlshortener-db` |
+| Wipe the database and start fresh | `docker compose down -v` (deletes every link and account) |
+
+The data lives in the `postgres_data` Docker volume, so it survives restarts.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `FATAL: role "postgres" does not exist` at startup | Another PostgreSQL (e.g. one from Homebrew) is already on port 5432, and the app connects to it instead of the container. Stop it (`brew services stop postgresql`), or map the container to another port and set `SPRING_DATASOURCE_URL` to match. |
+| `Cannot connect to the Docker daemon` | Start Docker Desktop; the app starts its database through it. |
+| Every link is refused with "Could not reach URL" | The server checks destinations over the network. Check its internet access, or set `app.validate-original-url=false` for offline development. |
+| A link to `localhost` or a private IP is refused | Expected: the SSRF guard only accepts destinations that resolve to public addresses. |
+| "Too many failed sign-in attempts" | 5 failed attempts lock that email for 15 minutes, and 20 lock that IP. Wait, or restart the app in development (limits are in memory). |
+| Rate limits treat every visitor as one IP | Behind a reverse proxy, set `server.forward-headers-strategy=native` so the real client IP is used. |
+| Integration tests fail to connect | Start the database first with `docker compose up -d`. |
+| `Schema-validation: missing column` at startup | An entity changed without a migration. Add `V<n>__description.sql` for it; Hibernate no longer alters the schema itself. |
+
+## Security
+
+- **SSRF protection.** Before a link is accepted, the server checks that the URL
+  exists. Every host it connects to, including each redirect hop (followed by
+  hand, up to 5), must resolve to a public address. Loopback, private,
+  link-local (including the cloud metadata address `169.254.169.254`),
+  carrier-grade NAT and IPv6 private ranges are all refused.
+- **Unsafe destinations are refused:** URLs with embedded credentials
+  (`https://yourbank.com@evil.example`), links back to this site, a configurable
+  host blocklist, and sites flagged by Google Safe Browsing if you configure an
+  API key.
+- **Rate limits:**
+  - link creation: 10 attempts an hour per IP for guests, 100 per account for
+    signed-in users;
+  - registration: 5 attempts an hour per IP. Only attempts that pass form
+    validation count, so typos don't use the allowance up;
+  - sign-in: locked for 15 minutes after 5 failed attempts for one email or 20
+    from one IP. Every attempt is counted, in one atomic step, before the
+    password is checked, so a burst of parallel guesses can't slip past the
+    limit; a correct password hands its attempt back. The lockout message
+    doesn't reveal whether the account exists.
+- **Password rules:** 8 characters to 72 bytes (BCrypt's real limit, since emoji
+  and accented letters take several bytes each); no common passwords, and
+  nothing containing your name or email.
+- **Sessions:** disabling an account or changing its role ends its live session
+  at once.
+- **Headers and forms:** a strict Content-Security-Policy (scripts only from this
+  site; the page can't be framed), Referrer-Policy and Permissions-Policy. CSRF
+  protection is on for every form. All values are HTML-escaped.
+
+Keep API keys and real database credentials out of version control; pass them
+as environment variables.
 
 ## Known limitations
 
-This is a portfolio project, and a few things would need more work for production:
+This is a portfolio project, and a few things would need more work for
+production:
 
-- **Single instance only.** Rate limits and the session registry (used to sign users out when an admin changes their account) live in memory. Running several instances would need a shared store such as Redis or Spring Session.
-- **Behind a reverse proxy,** set `server.forward-headers-strategy=native` so rate limits see real client IPs.
-- **DNS rebinding.** A host can resolve to a public address during the SSRF check and a private one when the connection is made. Closing that gap needs an outbound proxy.
-- **Per-account lockout can be abused.** Someone who knows an email address can lock that account out for 15 minutes.
-- **Email addresses aren't verified.** A new account works immediately, so anyone can register with an address they don't own. Verification would need an SMTP server and confirmation tokens.
-- **Registration says when an email is taken.** That tells a visitor the address has an account (sign-in doesn't). Without email verification there's no other way to tell someone why they can't register; the per-IP limit caps how fast addresses can be probed.
-- **Common passwords come from a short bundled list.** A production system would check a breached-password service instead.
+- **Single instance only.** Rate limits and the session registry (used to sign
+  users out when an admin changes their account) live in memory. Several
+  instances would need a shared store such as Redis or Spring Session.
+- **DNS rebinding.** A host can resolve to a public address during the SSRF
+  check and a private one when the connection is made. Closing that gap needs
+  an outbound proxy.
+- **Per-account lockout can be abused.** Someone who knows an email address can
+  lock that account out for 15 minutes.
+- **Email addresses aren't verified.** A new account works immediately, so
+  anyone can register with an address they don't own. Verification would need
+  an SMTP server and confirmation tokens.
+- **Registration says when an email is taken.** That tells a visitor the address
+  has an account (sign-in doesn't). Without email verification there's no other
+  way to tell someone why they can't register; the per-IP limit caps how fast
+  addresses can be probed.
+- **Common passwords come from a short bundled list.** A production system would
+  check a breached-password service instead.
+- **No deployment setup yet.** It runs locally; there's no container image for
+  the app.
+
+## License
+
+[MIT](LICENSE) © Darshan Gohil
