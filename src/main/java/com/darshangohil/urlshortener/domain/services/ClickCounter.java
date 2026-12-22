@@ -5,7 +5,6 @@ import io.micrometer.core.instrument.Metrics;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -74,7 +73,9 @@ public class ClickCounter {
                         statement.setLong(2, row.getKey());
                     }));
             flushed.increment(batch.values().stream().mapToLong(Long::longValue).sum());
-        } catch (DataAccessException e) {
+        } catch (RuntimeException e) {
+            // not just DataAccessException: an unreachable database fails as the transaction
+            // opens, with CannotCreateTransactionException, and those clicks must not be lost
             batch.forEach((id, clicks) -> pending.merge(id, clicks, Long::sum));
             flushFailures.increment();
             log.warn("Click flush failed; keeping counts for {} links for the next try", batch.size(), e);

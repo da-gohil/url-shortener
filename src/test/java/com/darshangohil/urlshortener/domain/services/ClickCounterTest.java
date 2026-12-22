@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ParameterizedPreparedStatementSetter;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
@@ -30,13 +31,20 @@ class ClickCounterTest {
     /** id and delta of every row each successful flush wrote, in order. */
     private final List<List<long[]>> flushes = new ArrayList<>();
     private boolean databaseDown;
+    /** Postgres unreachable: the failure comes when the transaction opens, before any SQL. */
+    private boolean noConnection;
 
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
         jdbcTemplate = mock(JdbcTemplate.class);
         var transactionManager = mock(PlatformTransactionManager.class);
-        given(transactionManager.getTransaction(any())).willReturn(new SimpleTransactionStatus());
+        given(transactionManager.getTransaction(any())).willAnswer(call -> {
+            if (noConnection) {
+                throw new CannotCreateTransactionException("Could not open JPA EntityManager for transaction");
+            }
+            return new SimpleTransactionStatus();
+        });
         given(jdbcTemplate.batchUpdate(anyString(), anyCollection(), anyInt(), any())).willAnswer(call -> {
             if (databaseDown) {
                 throw new DataAccessResourceFailureException("connection refused");
@@ -79,6 +87,20 @@ class ClickCounterTest {
         clickCounter.flush();
 
         databaseDown = false;
+        clickCounter.record(7L);
+        clickCounter.flush();
+
+        assertThat(flushes).hasSize(1);
+        assertThat(flushes.getFirst()).containsExactly(new long[]{7, 2});
+    }
+
+    @Test
+    void clicksAreKeptWhenTheTransactionCannotEvenOpen() {
+        clickCounter.record(7L);
+        noConnection = true;
+        clickCounter.flush();
+
+        noConnection = false;
         clickCounter.record(7L);
         clickCounter.flush();
 
