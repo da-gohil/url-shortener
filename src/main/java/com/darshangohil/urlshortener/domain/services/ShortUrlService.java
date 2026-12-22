@@ -15,6 +15,8 @@ import com.darshangohil.urlshortener.domain.models.UserUrlStats;
 import com.darshangohil.urlshortener.domain.repository.ShortUrlRepository;
 import com.darshangohil.urlshortener.domain.repository.ShortUrlSpecifications;
 import com.darshangohil.urlshortener.domain.repository.UserRepository;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -23,6 +25,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.hibernate.exception.ConstraintViolationException;
 
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -41,7 +45,11 @@ import static java.time.temporal.ChronoUnit.DAYS;
 public class ShortUrlService {
 
     private static final String CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    private static final int SHORT_KEY_LENGTH = 6;
+    // 62^7 = 3.5 trillion keys: at the 1.8B links planned for five years about 0.05% are
+    // taken, so collisions are rare and a guessed key almost never hits a real link
+    private static final int SHORT_KEY_LENGTH = 7;
+    private static final int MAX_KEY_ATTEMPTS = 3;
+    private static final String SHORT_KEY_CONSTRAINT = "short_urls_short_key_key";
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Sort NEWEST_FIRST = Sort.by(Sort.Direction.DESC, "createdAt");
 
@@ -106,14 +114,6 @@ public class ShortUrlService {
         return PageRequest.of(pageIndex, properties.pageSize(), sort);
     }
 
-    private String generateUniqueShortKey() {
-        String shortKey;
-        do {
-            shortKey = generateRandomShortKey();
-        } while (shortUrlRepository.existsByShortKey(shortKey));
-        return shortKey;
-    }
-
     /**
      * Runs without a transaction: the reachability check can wait on a remote server for
      * a minute, and holding a pooled database connection that long lets a few slow URLs
@@ -131,11 +131,8 @@ public class ShortUrlService {
             }
         }
 
-        var shortKey = generateUniqueShortKey();
-
         var shortUrl = new ShortUrl();
         shortUrl.setOriginalUrl(cmd.originalUrl());
-        shortUrl.setShortKey(shortKey);
 
         if(cmd.userId() == null) {
 
@@ -149,8 +146,25 @@ public class ShortUrlService {
         }
         shortUrl.setCreatedAt(Instant.now());
         shortUrl.setClickCount(0L);
-        shortUrlRepository.save(shortUrl);
-        return entityMapper.toShortUrlDto(shortUrl);
+        // insert first and let the unique index catch collisions: no extra lookup per
+        // create, and no gap between "is it free?" and the insert for a race to slip into
+        for (int attempt = 1; ; attempt++) {
+            shortUrl.setShortKey(generateRandomShortKey());
+            try {
+                shortUrlRepository.save(shortUrl);
+                return entityMapper.toShortUrlDto(shortUrl);
+            } catch (DataIntegrityViolationException e) {
+                if (attempt == MAX_KEY_ATTEMPTS || !isShortKeyCollision(e)) {
+                    throw e;
+                }
+            }
+        }
+    }
+
+    /** True if the insert failed only because the generated key is already taken. */
+    static boolean isShortKeyCollision(DataIntegrityViolationException e) {
+        return e.getCause() instanceof ConstraintViolationException violation
+                && SHORT_KEY_CONSTRAINT.equals(violation.getConstraintName());
     }
 
     /**

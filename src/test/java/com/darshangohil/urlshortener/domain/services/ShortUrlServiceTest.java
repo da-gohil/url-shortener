@@ -13,13 +13,17 @@ import com.darshangohil.urlshortener.domain.models.UpdateShortUrlCmd.Expiry;
 import com.darshangohil.urlshortener.domain.repository.ShortUrlRepository;
 import com.darshangohil.urlshortener.domain.repository.UserRepository;
 import com.darshangohil.urlshortener.support.TestFixtures;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -29,6 +33,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -299,10 +304,52 @@ class ShortUrlServiceTest {
     }
 
     @Test
-    void generatedKeysAreSixUrlSafeCharacters() {
+    void generatedKeysAreSevenUrlSafeCharacters() {
         assertThat(ShortUrlService.generateRandomShortKey())
-                .hasSize(6)
-                .matches("[A-Za-z0-9]{6}");
+                .matches("[A-Za-z0-9]{7}");
+    }
+
+    @Test
+    void aKeyCollisionRetriesWithAFreshKey() {
+        List<String> triedKeys = new ArrayList<>();
+        given(shortUrlRepository.save(any())).willAnswer(invocation -> {
+            triedKeys.add(invocation.<ShortUrl>getArgument(0).getShortKey());
+            if (triedKeys.size() == 1) {
+                throw shortKeyCollision();
+            }
+            return invocation.getArgument(0);
+        });
+
+        var created = service.createShortUrl(new CreateShortUrlCmd("https://example.com/", false, null, null));
+
+        assertThat(triedKeys).hasSize(2).doesNotHaveDuplicates();
+        assertThat(created.shortKey()).isEqualTo(triedKeys.get(1));
+    }
+
+    @Test
+    void givesUpAfterThreeCollisionsInARow() {
+        given(shortUrlRepository.save(any())).willThrow(shortKeyCollision());
+
+        assertThatThrownBy(() -> service.createShortUrl(
+                new CreateShortUrlCmd("https://example.com/", false, null, null)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        verify(shortUrlRepository, times(3)).save(any());
+    }
+
+    @Test
+    void otherConstraintViolationsAreNotRetried() {
+        given(shortUrlRepository.save(any())).willThrow(new DataIntegrityViolationException("fk",
+                new ConstraintViolationException("fk", null, "fk_short_urls_users")));
+
+        assertThatThrownBy(() -> service.createShortUrl(
+                new CreateShortUrlCmd("https://example.com/", false, null, null)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        verify(shortUrlRepository, times(1)).save(any());
+    }
+
+    private static DataIntegrityViolationException shortKeyCollision() {
+        return new DataIntegrityViolationException("duplicate key",
+                new ConstraintViolationException("duplicate key", null, "short_urls_short_key_key"));
     }
 
     private ShortUrl givenById(ShortUrl shortUrl) {
