@@ -1,22 +1,49 @@
+# Postgres and Redis start on their own with `./mvnw spring-boot:run` (Spring Boot's
+# Docker Compose support). To run the whole stack in containers instead:
+#   ./mvnw spring-boot:build-image && docker compose --profile app up
+# Host ports can be moved if something else already uses them, e.g. POSTGRES_PORT=5433.
 services:
   postgres:
     image: postgres:17
     container_name: url-shortener-db
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     environment:
       POSTGRES_DB: urlshortener-db
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: abc123
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
     restart: unless-stopped
 
   redis:
     image: redis:7
     container_name: url-shortener-redis
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
+    restart: unless-stopped
+
+  app:
+    # built by `./mvnw spring-boot:build-image` (Cloud Native Buildpacks, no Dockerfile)
+    image: url-shortener:0.0.1-SNAPSHOT
+    container_name: url-shortener-app
+    profiles: [app]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/urlshortener-db
+      SPRING_DATA_REDIS_HOST: redis
+      APP_BASE_URL: http://localhost:${APP_PORT:-8080}
     restart: unless-stopped
 
 volumes:
