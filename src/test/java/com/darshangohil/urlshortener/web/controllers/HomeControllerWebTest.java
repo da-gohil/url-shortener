@@ -28,9 +28,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -38,6 +40,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
+
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -326,6 +329,25 @@ class HomeControllerWebTest {
                 .andExpect(status().isInternalServerError())
                 .andExpect(view().name("error/500"))
                 .andExpect(content().string(containsString("<title>Something Went Wrong · URL Shortener</title>")));
+    }
+
+    @Test
+    void anUnreachableDatabaseIsAQuick503NotA500() throws Exception {
+        given(shortUrlService.accessOriginalUrl("abc123", null))
+                .willThrow(new CannotGetJdbcConnectionException("pool timed out"));
+        mockMvc.perform(get("/s/abc123"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "5"))
+                .andExpect(view().name("error/503"))
+                .andExpect(content().string(containsString("<title>Temporarily Unavailable · URL Shortener</title>")));
+    }
+
+    @Test
+    void aTransactionThatCannotStartIsAlsoA503() throws Exception {
+        given(shortUrlService.findAllPublicShortUrls(anyInt()))
+                .willThrow(new CannotCreateTransactionException("no connection"));
+        mockMvc.perform(get("/"))
+                .andExpect(status().isServiceUnavailable());
     }
 
     @Test

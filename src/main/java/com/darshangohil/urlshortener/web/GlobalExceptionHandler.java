@@ -3,10 +3,14 @@ package com.darshangohil.urlshortener.web;
 import com.darshangohil.urlshortener.domain.exception.ShortUrlNotFoundException;
 import com.darshangohil.urlshortener.domain.exception.UserNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -24,6 +28,18 @@ public class GlobalExceptionHandler {
     ModelAndView handleNotFound(RuntimeException ex){
         log.warn("Not found: {}", ex.getMessage());
         return new ModelAndView("error/404", HttpStatus.NOT_FOUND);
+    }
+
+    /**
+     * The database is unreachable (no pooled connection within its 2s timeout). That is
+     * an outage, not a bug: say so with a 503 and a hint to retry, so load balancers and
+     * clients back off instead of treating it as a broken request.
+     */
+    @ExceptionHandler({DataAccessResourceFailureException.class, CannotCreateTransactionException.class})
+    ModelAndView handleDatabaseUnavailable(RuntimeException ex, HttpServletResponse response) {
+        log.warn("Database unavailable: {}", ex.getMessage());
+        response.setHeader(HttpHeaders.RETRY_AFTER, "5");
+        return new ModelAndView("error/503", HttpStatus.SERVICE_UNAVAILABLE);
     }
 
     /**

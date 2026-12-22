@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layout}"
+>
+
+<head>
+    <title>Temporarily Unavailable</title>
+</head>
+
+<body>
+<div layout:fragment="content">
+    <h1 class="mt-4">Temporarily Unavailable</h1>
+    <p class="lead">We can't reach our database right now. Please try again in a few seconds.</p>
+    <a class="btn btn-primary" th:href="@{/}">Back to Home</a>
+</div>
+</body>
+</html>
