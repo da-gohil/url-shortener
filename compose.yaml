@@ -30,7 +30,7 @@ services:
 
   app:
     # built by `./mvnw spring-boot:build-image` (Cloud Native Buildpacks, no Dockerfile)
-    image: url-shortener:0.0.1-SNAPSHOT
+    image: ${APP_IMAGE:-url-shortener:0.0.1-SNAPSHOT}
     container_name: url-shortener-app
     profiles: [app]
     depends_on:
@@ -44,6 +44,10 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/urlshortener-db
       SPRING_DATA_REDIS_HOST: redis
       APP_BASE_URL: http://localhost:${APP_PORT:-8080}
+      # benchmark knobs (docs/benchmarks): cache off, and a redirect limit one load
+      # generator on one IP can't hit
+      APP_CACHE_ENABLED: ${APP_CACHE_ENABLED:-true}
+      APP_RATELIMIT_REDIRECTSPERIPPERMINUTE: ${APP_RATELIMIT_REDIRECTSPERIPPERMINUTE:-600}
     restart: unless-stopped
 
 volumes:
