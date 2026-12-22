@@ -65,6 +65,7 @@ class ShortUrlServiceSecurityTest {
     @MockitoBean AuditLog auditLog;
     @MockitoBean UrlSafetyPolicy urlSafetyPolicy;
     @MockitoBean UrlExistenceValidator urlExistenceValidator;
+    @MockitoBean ClickCounter clickCounter;
 
     private final User admin = TestFixtures.user(1L, "Admin User", Role.ROLE_ADMIN);
     private final User owner = TestFixtures.user(2L, "John Doe", Role.ROLE_USER);

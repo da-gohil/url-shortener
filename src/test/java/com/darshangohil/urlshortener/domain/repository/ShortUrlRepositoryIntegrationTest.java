@@ -9,6 +9,7 @@ import com.darshangohil.urlshortener.domain.models.OwnerFilter;
 import com.darshangohil.urlshortener.domain.models.Role;
 import com.darshangohil.urlshortener.domain.models.ShortUrlFilter;
 import com.darshangohil.urlshortener.domain.models.UserUrlStats;
+import com.darshangohil.urlshortener.domain.services.ClickCounter;
 import com.darshangohil.urlshortener.domain.services.ShortUrlService;
 import com.darshangohil.urlshortener.support.TestFixtures;
 import org.junit.jupiter.api.AfterEach;
@@ -39,6 +40,7 @@ class ShortUrlRepositoryIntegrationTest {
 
     @Autowired ShortUrlRepository shortUrlRepository;
     @Autowired ShortUrlService shortUrlService;
+    @Autowired ClickCounter clickCounter;
     @Autowired UserRepository userRepository;
 
     private final List<Long> created = new ArrayList<>();
@@ -198,29 +200,42 @@ class ShortUrlRepositoryIntegrationTest {
     }
 
     @Test
-    void incrementClickCountAddsOne() {
+    void visitsReachTheDatabaseOnTheNextFlush() {
         ShortUrl shortUrl = save("itClk1", false, null);
 
-        shortUrlRepository.incrementClickCount(shortUrl.getId());
-        shortUrlRepository.incrementClickCount(shortUrl.getId());
+        shortUrlService.accessOriginalUrl("itClk1", null);
+        shortUrlService.accessOriginalUrl("itClk1", null);
 
+        clickCounter.flush();
         assertThat(clickCount(shortUrl)).isEqualTo(2L);
     }
 
     @Test
-    void concurrentVisitsAreAllCounted() throws Exception {
+    void concurrentVisitsAreAllCountedEvenWhileFlushing() throws Exception {
         ShortUrl shortUrl = save("itClk2", false, null);
-        int visits = 20;
-        ExecutorService pool = Executors.newFixedThreadPool(visits);
+        int threads = 20;
+        int visitsPerThread = 50;
+        ExecutorService pool = Executors.newFixedThreadPool(threads + 1);
         CountDownLatch start = new CountDownLatch(1);
         try {
             List<Future<?>> results = new ArrayList<>();
-            for (int i = 0; i < visits; i++) {
+            for (int i = 0; i < threads; i++) {
                 results.add(pool.submit(() -> {
                     start.await();
-                    return shortUrlService.accessOriginalUrl("itClk2", null);
+                    for (int v = 0; v < visitsPerThread; v++) {
+                        shortUrlService.accessOriginalUrl("itClk2", null);
+                    }
+                    return null;
                 }));
             }
+            // flushes racing the visits must neither drop nor double-count a click
+            results.add(pool.submit(() -> {
+                start.await();
+                for (int f = 0; f < 20; f++) {
+                    clickCounter.flush();
+                }
+                return null;
+            }));
             start.countDown();
             for (Future<?> result : results) {
                 result.get();
@@ -229,8 +244,8 @@ class ShortUrlRepositoryIntegrationTest {
             pool.shutdown();
         }
 
-        // a read-increment-save would lose updates here and land short of 20
-        assertThat(clickCount(shortUrl)).isEqualTo(visits);
+        clickCounter.flush();
+        assertThat(clickCount(shortUrl)).isEqualTo(threads * visitsPerThread);
     }
 
     private ShortUrl save(String shortKey, boolean isPrivate, Instant expiresAt) {

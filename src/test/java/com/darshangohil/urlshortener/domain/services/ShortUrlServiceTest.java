@@ -42,6 +42,7 @@ class ShortUrlServiceTest {
     private ShortUrlRepository shortUrlRepository;
     private AuditLog auditLog;
     private UrlSafetyPolicy urlSafetyPolicy;
+    private ClickCounter clickCounter;
     private ShortUrlService service;
 
     private final User owner = TestFixtures.user(2L, "John Doe", Role.ROLE_USER);
@@ -54,8 +55,10 @@ class ShortUrlServiceTest {
         var properties = new ApplicationProperties("http://localhost:8080", 30, false, 10);
         auditLog = mock(AuditLog.class);
         urlSafetyPolicy = mock(UrlSafetyPolicy.class);
+        clickCounter = mock(ClickCounter.class);
         service = new ShortUrlService(shortUrlRepository, new EntityMapper(), properties,
-                mock(UrlExistenceValidator.class), mock(UserRepository.class), auditLog, urlSafetyPolicy);
+                mock(UrlExistenceValidator.class), mock(UserRepository.class), auditLog, urlSafetyPolicy,
+                clickCounter);
     }
 
     @Test
@@ -105,7 +108,7 @@ class ShortUrlServiceTest {
 
         service.accessOriginalUrl("prv001", stranger.getId());
 
-        verify(shortUrlRepository, never()).incrementClickCount(any());
+        verify(clickCounter, never()).record(any());
     }
 
     @Test
@@ -115,7 +118,7 @@ class ShortUrlServiceTest {
 
         service.accessOriginalUrl("pub001", null);
 
-        verify(shortUrlRepository).incrementClickCount(1L);
+        verify(clickCounter).record(1L);
     }
 
     @Test
@@ -125,7 +128,7 @@ class ShortUrlServiceTest {
         givenStored(shortUrl);
 
         assertThat(service.accessOriginalUrl("dis001", owner.getId())).isEmpty();
-        verify(shortUrlRepository, never()).incrementClickCount(any());
+        verify(clickCounter, never()).record(any());
     }
 
     @Test

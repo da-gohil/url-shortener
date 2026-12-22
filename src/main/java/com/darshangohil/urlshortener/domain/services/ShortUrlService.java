@@ -59,6 +59,7 @@ public class ShortUrlService {
     private final UrlExistenceValidator urlExistenceValidator;
     private final UserRepository userRepository;
     private final AuditLog auditLog;
+    private final ClickCounter clickCounter;
     private final UrlSafetyPolicy urlSafetyPolicy;
 
     public ShortUrlService(ShortUrlRepository shortUrlRepository,
@@ -66,7 +67,8 @@ public class ShortUrlService {
                            ApplicationProperties properties,
                            UrlExistenceValidator urlExistenceValidator, UserRepository userRepository,
                            AuditLog auditLog,
-                           UrlSafetyPolicy urlSafetyPolicy) {
+                           UrlSafetyPolicy urlSafetyPolicy,
+                           ClickCounter clickCounter) {
         this.shortUrlRepository = shortUrlRepository;
         this.entityMapper = entityMapper;
         this.properties = properties;
@@ -74,6 +76,7 @@ public class ShortUrlService {
         this.userRepository = userRepository;
         this.auditLog = auditLog;
         this.urlSafetyPolicy = urlSafetyPolicy;
+        this.clickCounter = clickCounter;
     }
 
     public PagedResult<ShortUrlDto> findAllPublicShortUrls(int pageNo) {
@@ -176,7 +179,6 @@ public class ShortUrlService {
      *
      * @param userId the viewer, or {@code null} for an anonymous visitor
      */
-    @Transactional
     public Optional<String> accessOriginalUrl(String shortKey, Long userId) {
         return shortUrlRepository.findByShortKey(shortKey)
                 .filter(shortUrl -> shortUrl.getExpiresAt() == null
@@ -184,7 +186,7 @@ public class ShortUrlService {
                 .filter(shortUrl -> !Boolean.TRUE.equals(shortUrl.getDisabled()))
                 .filter(shortUrl -> isVisibleTo(shortUrl, userId))
                 .map(shortUrl -> {
-                    shortUrlRepository.incrementClickCount(shortUrl.getId());
+                    clickCounter.record(shortUrl.getId());
                     return shortUrl.getOriginalUrl();
                 });
     }
