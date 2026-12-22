@@ -40,7 +40,7 @@ public class LoginThrottle {
 
     LoginThrottle(RateLimitProperties properties, Clock clock) {
         this.properties = properties;
-        this.limiter = new FixedWindowRateLimiter(Duration.ofMinutes(properties.loginLockoutMinutes()), clock);
+        this.limiter = new FixedWindowRateLimiter("login", Duration.ofMinutes(properties.loginLockoutMinutes()), clock);
     }
 
     /** Counts one sign-in attempt; limited if the email or the IP is over its allowance. */

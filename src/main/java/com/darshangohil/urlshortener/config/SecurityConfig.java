@@ -41,7 +41,9 @@ public class SecurityConfig {
     /** Everything a signed-out visitor is allowed to reach. */
     private static final String[] PUBLIC_PATHS = {
             "/", "/s/**", "/about", "/ping", "/login", "/register",
-            "/error", "/favicon.svg", "/styles.css", "/app.js", "/webjars/**"
+            "/error", "/favicon.svg", "/styles.css", "/app.js", "/webjars/**",
+            // probes and the metrics scrape carry no user data; see application.properties
+            "/actuator/health/**", "/actuator/prometheus"
     };
 
     @Bean

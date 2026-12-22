@@ -19,7 +19,7 @@ public class LinkCreationLimiter {
 
     public LinkCreationLimiter(RateLimitProperties properties) {
         this.properties = properties;
-        this.limiter = new FixedWindowRateLimiter(Duration.ofHours(1), Clock.systemUTC());
+        this.limiter = new FixedWindowRateLimiter("link-creation", Duration.ofHours(1), Clock.systemUTC());
     }
 
     /** @param userId the signed-in user, or {@code null} for a visitor */

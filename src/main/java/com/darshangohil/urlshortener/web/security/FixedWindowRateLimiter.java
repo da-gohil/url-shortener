@@ -1,5 +1,8 @@
 package com.darshangohil.urlshortener.web.security;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Metrics;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,8 +34,11 @@ public class FixedWindowRateLimiter {
     private final AtomicInteger operations = new AtomicInteger();
     private final Duration windowLength;
     private final Clock clock;
+    private final Counter rejections;
 
-    public FixedWindowRateLimiter(Duration windowLength, Clock clock) {
+    /** @param name tags this limiter's {@code ratelimit.rejections} counter */
+    public FixedWindowRateLimiter(String name, Duration windowLength, Clock clock) {
+        this.rejections = Metrics.counter("ratelimit.rejections", "limiter", name);
         this.windowLength = windowLength;
         this.clock = clock;
     }
@@ -40,8 +46,11 @@ public class FixedWindowRateLimiter {
     /** Counts one event and reports whether the key is now over {@code limit}. */
     public Status hit(String key, int limit) {
         Window window = current(key);
-        int count = window.count().incrementAndGet();
-        return status(window, count > limit);
+        boolean limited = window.count().incrementAndGet() > limit;
+        if (limited) {
+            rejections.increment();
+        }
+        return status(window, limited);
     }
 
     /** Takes back one counted event, e.g. an attempt that turned out to be allowed. */

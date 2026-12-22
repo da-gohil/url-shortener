@@ -19,7 +19,7 @@ public class RegistrationLimiter {
 
     public RegistrationLimiter(RateLimitProperties properties) {
         this.properties = properties;
-        this.limiter = new FixedWindowRateLimiter(Duration.ofHours(1), Clock.systemUTC());
+        this.limiter = new FixedWindowRateLimiter("registration", Duration.ofHours(1), Clock.systemUTC());
     }
 
     public FixedWindowRateLimiter.Status attempt(String clientIp) {

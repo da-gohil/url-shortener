@@ -1,5 +1,7 @@
 package com.darshangohil.urlshortener.web.security;
 
+import io.micrometer.core.instrument.Metrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -22,7 +24,7 @@ class FixedWindowRateLimiterTest {
     }
 
     private final TestClock clock = new TestClock();
-    private final FixedWindowRateLimiter limiter = new FixedWindowRateLimiter(Duration.ofMinutes(10), clock);
+    private final FixedWindowRateLimiter limiter = new FixedWindowRateLimiter("test", Duration.ofMinutes(10), clock);
 
     @Test
     void allowsUpToTheLimitThenRefuses() {
@@ -30,6 +32,21 @@ class FixedWindowRateLimiterTest {
         assertThat(limiter.hit("k", 3).limited()).isFalse();
         assertThat(limiter.hit("k", 3).limited()).isFalse();
         assertThat(limiter.hit("k", 3).limited()).isTrue();
+    }
+
+    @Test
+    void countsEachRefusalAsARateLimitRejection() {
+        var registry = new SimpleMeterRegistry();
+        Metrics.addRegistry(registry);
+        try {
+            limiter.hit("k", 1);
+            limiter.hit("k", 1);
+            limiter.hit("k", 1);
+            assertThat(registry.get("ratelimit.rejections").tag("limiter", "test").counter().count())
+                    .isEqualTo(2);
+        } finally {
+            Metrics.removeRegistry(registry);
+        }
     }
 
     @Test
