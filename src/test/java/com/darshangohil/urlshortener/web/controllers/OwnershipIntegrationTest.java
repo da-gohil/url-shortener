@@ -1,5 +1,8 @@
 package com.darshangohil.urlshortener.web.controllers;
 
+import com.darshangohil.urlshortener.support.TestcontainersConfiguration;
+import org.springframework.context.annotation.Import;
+
 import com.darshangohil.urlshortener.domain.entities.ShortUrl;
 import com.darshangohil.urlshortener.domain.entities.User;
 import com.darshangohil.urlshortener.domain.models.Role;
@@ -32,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * creates its own rows and rolls them back.
  */
 @SpringBootTest
+@Import(TestcontainersConfiguration.class)
 @AutoConfigureMockMvc
 @Transactional
 class OwnershipIntegrationTest {

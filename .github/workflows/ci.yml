@@ -13,22 +13,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    services:
-      # matches compose.yaml and application.properties, so the tests need no extra config
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: urlshortener-db
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: abc123
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     steps:
       - uses: actions/checkout@v4
 

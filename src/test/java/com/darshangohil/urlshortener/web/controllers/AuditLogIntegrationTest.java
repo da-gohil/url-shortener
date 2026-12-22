@@ -1,5 +1,8 @@
 package com.darshangohil.urlshortener.web.controllers;
 
+import com.darshangohil.urlshortener.support.TestcontainersConfiguration;
+import org.springframework.context.annotation.Import;
+
 import com.darshangohil.urlshortener.domain.entities.AuditEvent;
 import com.darshangohil.urlshortener.domain.entities.ShortUrl;
 import com.darshangohil.urlshortener.domain.entities.User;
@@ -33,6 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Audit entries written through the real stack into the real table, then rolled back. */
 @SpringBootTest
+@Import(TestcontainersConfiguration.class)
 @AutoConfigureMockMvc
 @Transactional
 class AuditLogIntegrationTest {

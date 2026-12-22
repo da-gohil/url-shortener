@@ -1,5 +1,8 @@
 package com.darshangohil.urlshortener.domain.repository;
 
+import com.darshangohil.urlshortener.support.TestcontainersConfiguration;
+import org.springframework.context.annotation.Import;
+
 import com.darshangohil.urlshortener.domain.entities.ShortUrl;
 import com.darshangohil.urlshortener.domain.entities.User;
 import com.darshangohil.urlshortener.domain.models.OwnerFilter;
@@ -31,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * test removes what it created instead of rolling back.
  */
 @SpringBootTest
+@Import(TestcontainersConfiguration.class)
 class ShortUrlRepositoryIntegrationTest {
 
     @Autowired ShortUrlRepository shortUrlRepository;

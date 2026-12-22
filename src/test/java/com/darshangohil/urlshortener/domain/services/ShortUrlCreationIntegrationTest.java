@@ -1,5 +1,8 @@
 package com.darshangohil.urlshortener.domain.services;
 
+import com.darshangohil.urlshortener.support.TestcontainersConfiguration;
+import org.springframework.context.annotation.Import;
+
 import com.darshangohil.urlshortener.domain.models.CreateShortUrlCmd;
 import com.darshangohil.urlshortener.domain.repository.ShortUrlRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -21,6 +24,7 @@ import static org.mockito.Mockito.when;
 
 /** Creating a link against the real database, with the network check stubbed out. */
 @SpringBootTest
+@Import(TestcontainersConfiguration.class)
 class ShortUrlCreationIntegrationTest {
 
     @Autowired ShortUrlService shortUrlService;
