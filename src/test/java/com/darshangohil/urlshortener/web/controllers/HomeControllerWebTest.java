@@ -267,7 +267,11 @@ class HomeControllerWebTest {
         given(shortUrlService.accessOriginalUrl("abc123", null))
                 .willReturn(Optional.of("https://example.com/landing"));
         mockMvc.perform(get("/s/abc123"))
-                .andExpect(status().is3xxRedirection())
+                // 302, never 301: a cached redirect would skip click counting and keep
+                // working after the link is edited, disabled or expired. Spring Security's
+                // default headers already forbid caching it anywhere.
+                .andExpect(status().isFound())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andExpect(redirectedUrl("https://example.com/landing"));
     }
 
