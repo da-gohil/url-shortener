@@ -273,7 +273,10 @@ behaviour, the alternatives considered, and how the design would scale 100x.
 
 [docs/benchmarks](docs/benchmarks/README.md) holds the redirect benchmark: before vs.
 after the cache, with skewed and uniform traffic, three runs each, reproducible with
-`loadtest/bench.sh`, plus the failure cases and the tests that check them.
+`loadtest/bench.sh`, plus the failure cases and the tests that check them. On one
+laptop, redirects went from about 7,900/s (p95 16 ms) before these changes to about
+24,000-28,000/s (p95 about 4 ms) after, with no failed requests; the page explains how
+noisy those numbers are and where the gain comes from.
 
 ## Development
 

@@ -7,9 +7,34 @@ scenarios, not as production capacity.
 
 ## Results
 
-_Pending: the full matrix below has not been run to completion yet._ The table will be
-the output of `python3 loadtest/summarize.py`, pasted here unedited, together with the
-machine it ran on.
+Run on 2026-12-21: Apple M3 Pro (11 cores, 18 GB), macOS 27, Docker Desktop VM with
+11 CPUs and 8 GB, holding k6, the app, Postgres and Redis together. Output of
+`python3 loadtest/summarize.py`, unedited: median of 3 runs, with the min to max range.
+
+| Scenario | Runs | Requests/s | p50 ms | p95 ms | p99 ms | max ms | Non-302 |
+|---|---|---|---|---|---|---|---|
+| baseline-uniform | 3 | 7,872 (2,974 to 8,059) | 5.13 (4.88 to 9.04) | 16.00 (15.27 to 56.97) | 29.32 (27.67 to 127.41) | 217.6 (137.9 to 1274.1) | 0 of 1,134,282 |
+| baseline-zipf | 3 | 7,837 (5,074 to 11,473) | 4.86 (3.85 to 6.52) | 15.92 (9.83 to 28.39) | 32.76 (14.67 to 59.09) | 432.7 (50.0 to 573.2) | 0 of 1,463,922 |
+| cache-off-uniform | 3 | 19,208 (8,273 to 30,681) | 1.94 (1.22 to 3.75) | 5.96 (3.62 to 16.56) | 10.44 (6.15 to 39.17) | 106.5 (61.2 to 289.2) | 0 of 3,490,032 |
+| cache-off-zipf | 3 | 12,657 (11,205 to 34,848) | 2.72 (1.12 to 2.77) | 9.59 (3.06 to 12.09) | 20.94 (4.89 to 27.30) | 233.0 (32.5 to 238.7) | 0 of 3,522,734 |
+| cache-on-uniform | 3 | 28,251 (11,619 to 35,235) | 1.33 (1.13 to 3.05) | 3.91 (2.85 to 10.57) | 7.40 (5.31 to 20.44) | 73.0 (54.2 to 137.4) | 0 of 4,506,445 |
+| cache-on-zipf | 3 | 24,005 (10,158 to 32,235) | 1.57 (1.21 to 3.07) | 4.56 (3.09 to 13.20) | 8.39 (5.95 to 30.33) | 215.1 (181.0 to 1026.4) | 0 of 3,984,499 |
+
+What it shows:
+
+- **About 3x the throughput of the baseline**, with every request answered `302`:
+  the median goes from about 7,900 to 24,000-28,000 redirects/s, and p95 latency from
+  about 16 ms to about 4 ms.
+- **Most of the gain comes from buffering clicks**, not from Redis. The cache-off runs,
+  which still read Postgres on every redirect but no longer write to it or open a
+  transaction for it, already reach
+  about 13,000-19,000/s. The cache adds roughly another 1.5x on top and halves the p95.
+- **The runs are noisy.** One laptop runs everything, so a run can land at a third of
+  another's speed (see the ranges), and the cache-off and cache-on ranges overlap. Trust
+  the medians as a direction, not as exact numbers.
+- Uniform traffic is no slower than zipf here: all 10,000 links fit easily in Redis and
+  in Postgres's memory, so skew doesn't change the hit rate. It would matter with far
+  more links than memory.
 
 ## Scenarios
 
