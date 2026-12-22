@@ -14,6 +14,7 @@ import com.darshangohil.urlshortener.domain.services.ShortUrlService;
 import com.darshangohil.urlshortener.web.dtos.CreateShortUrlForm;
 import com.darshangohil.urlshortener.web.dtos.EditShortUrlForm;
 import com.darshangohil.urlshortener.web.security.LinkCreationLimiter;
+import com.darshangohil.urlshortener.web.security.RedirectLimiter;
 import com.darshangohil.urlshortener.web.utils.FilterLinks;
 import com.darshangohil.urlshortener.web.utils.SecurityUtils;
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,6 +23,7 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -45,12 +47,14 @@ public class HomeController {
     private final String baseUrl;
     private final SecurityUtils securityUtils;
     private final LinkCreationLimiter linkCreationLimiter;
+    private final RedirectLimiter redirectLimiter;
     private final int defaultExpiryInDays;
     private final int anonymousLinksPerHour;
 
     public HomeController(ShortUrlService shortUrlService,
                           ApplicationProperties properties, SecurityUtils securityUtils,
                           LinkCreationLimiter linkCreationLimiter,
+                          RedirectLimiter redirectLimiter,
                           RateLimitProperties rateLimits) {
         this.shortUrlService = shortUrlService;
         this.baseUrl = properties.baseUrl();
@@ -58,6 +62,7 @@ public class HomeController {
         this.anonymousLinksPerHour = rateLimits.anonymousLinksPerHour();
         this.securityUtils = securityUtils;
         this.linkCreationLimiter = linkCreationLimiter;
+        this.redirectLimiter = redirectLimiter;
     }
 
     @GetMapping("/")
@@ -136,7 +141,14 @@ public class HomeController {
     }
 
     @GetMapping("/s/{shortKey}")
-    public String redirectToOriginalUrl(@PathVariable String shortKey) {
+    public String redirectToOriginalUrl(@PathVariable String shortKey, HttpServletRequest request,
+                                        HttpServletResponse response) {
+        var limit = redirectLimiter.attempt(request.getRemoteAddr());
+        if (limit.limited()) {
+            response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+            response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1, limit.retryAfter().toSeconds())));
+            return "error/429";
+        }
         // a private link resolves only for its owner; everyone else gets the same
         // 404 an unknown key would produce
         Long userId = securityUtils.getCurrentUserId();

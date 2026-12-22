@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Limits on link creation, registration and failed sign-ins. Counted in memory, so they apply per
+ * Limits on link creation, registration, failed sign-ins and redirects. Counted in memory, so they apply per
  * app instance.
  */
 @ConfigurationProperties(prefix = "app.rate-limit")
@@ -23,5 +23,7 @@ public record RateLimitProperties(
         /* how long both kinds of lock last, and the window failures are counted in */
         @DefaultValue("15") @Min(1) int loginLockoutMinutes,
         /* registration attempts per hour from one IP address that pass form validation */
-        @DefaultValue("5") @Min(1) int registrationsPerIpPerHour) {
+        @DefaultValue("5") @Min(1) int registrationsPerIpPerHour,
+        /* short-link redirects per minute from one IP address */
+        @DefaultValue("600") @Min(1) int redirectsPerIpPerMinute) {
 }

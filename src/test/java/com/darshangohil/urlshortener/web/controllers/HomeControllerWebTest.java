@@ -20,6 +20,7 @@ import com.darshangohil.urlshortener.domain.services.ShortUrlService;
 import com.darshangohil.urlshortener.support.TestFixtures;
 import com.darshangohil.urlshortener.web.security.FixedWindowRateLimiter;
 import com.darshangohil.urlshortener.web.security.LinkCreationLimiter;
+import com.darshangohil.urlshortener.web.security.RedirectLimiter;
 import com.darshangohil.urlshortener.web.utils.SecurityUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -68,10 +69,13 @@ class HomeControllerWebTest {
     @Autowired MockMvc mockMvc;
     @MockitoBean ShortUrlService shortUrlService;
     @MockitoBean LinkCreationLimiter linkCreationLimiter;
+    @MockitoBean RedirectLimiter redirectLimiter;
 
     @BeforeEach
     void notRateLimited() {
         given(linkCreationLimiter.attempt(any(), anyBoolean(), any()))
+                .willReturn(new FixedWindowRateLimiter.Status(false, Duration.ZERO));
+        given(redirectLimiter.attempt(any()))
                 .willReturn(new FixedWindowRateLimiter.Status(false, Duration.ZERO));
     }
 
@@ -276,6 +280,17 @@ class HomeControllerWebTest {
                 .andExpect(status().isFound())
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andExpect(redirectedUrl("https://example.com/landing"));
+    }
+
+    @Test
+    void anIpOverTheRedirectLimitGets429WithoutTouchingTheService() throws Exception {
+        given(redirectLimiter.attempt("127.0.0.1"))
+                .willReturn(new FixedWindowRateLimiter.Status(true, Duration.ofSeconds(42)));
+        mockMvc.perform(get("/s/abc123"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "42"))
+                .andExpect(view().name("error/429"));
+        verify(shortUrlService, never()).accessOriginalUrl(any(), any());
     }
 
     @Test
