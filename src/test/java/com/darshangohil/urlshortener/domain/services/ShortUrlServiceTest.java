@@ -6,6 +6,7 @@ import com.darshangohil.urlshortener.domain.entities.User;
 import com.darshangohil.urlshortener.domain.exception.ShortUrlNotFoundException;
 import com.darshangohil.urlshortener.domain.exception.UnsafeUrlException;
 import com.darshangohil.urlshortener.domain.models.AuditAction;
+import com.darshangohil.urlshortener.domain.models.CachedLink;
 import com.darshangohil.urlshortener.domain.models.CreateShortUrlCmd;
 import com.darshangohil.urlshortener.domain.models.Role;
 import com.darshangohil.urlshortener.domain.models.UpdateShortUrlCmd;
@@ -43,6 +44,7 @@ class ShortUrlServiceTest {
     private AuditLog auditLog;
     private UrlSafetyPolicy urlSafetyPolicy;
     private ClickCounter clickCounter;
+    private LinkCache linkCache;
     private ShortUrlService service;
 
     private final User owner = TestFixtures.user(2L, "John Doe", Role.ROLE_USER);
@@ -56,9 +58,10 @@ class ShortUrlServiceTest {
         auditLog = mock(AuditLog.class);
         urlSafetyPolicy = mock(UrlSafetyPolicy.class);
         clickCounter = mock(ClickCounter.class);
+        linkCache = mock(LinkCache.class);
         service = new ShortUrlService(shortUrlRepository, new EntityMapper(), properties,
                 mock(UrlExistenceValidator.class), mock(UserRepository.class), auditLog, urlSafetyPolicy,
-                clickCounter);
+                clickCounter, linkCache);
     }
 
     @Test
@@ -138,6 +141,38 @@ class ShortUrlServiceTest {
         assertThat(service.setDisabled(1L, true).disabled()).isTrue();
         assertThat(shortUrl.getDisabled()).isTrue();
         assertThat(service.setDisabled(1L, false).disabled()).isFalse();
+        verify(linkCache, times(2)).evictAfterCommit("mine01");
+    }
+
+    // --- redirect cache --------------------------------------------------------------
+
+    @Test
+    void aCachedLinkResolvesWithoutTheDatabase() {
+        given(linkCache.get("hot0001")).willReturn(Optional.of(
+                new CachedLink(5L, "https://example.com/hot", false, null, false, null)));
+
+        assertThat(service.accessOriginalUrl("hot0001", null)).contains("https://example.com/hot");
+        verify(shortUrlRepository, never()).findByShortKey(any());
+        verify(clickCounter).record(5L);
+    }
+
+    @Test
+    void aMissLoadsFromTheDatabaseAndCachesTheLink() {
+        givenStored(TestFixtures.shortUrl(1L, "pub001", false, owner));
+
+        service.accessOriginalUrl("pub001", null);
+
+        verify(linkCache).put("pub001", new CachedLink(1L, "https://example.com/pub001", false,
+                owner.getId(), false, null));
+    }
+
+    @Test
+    void aCachedPrivateLinkStaysHiddenFromStrangers() {
+        given(linkCache.get("prv0001")).willReturn(Optional.of(
+                new CachedLink(5L, "https://example.com/p", true, owner.getId(), false, null)));
+
+        assertThat(service.accessOriginalUrl("prv0001", stranger.getId())).isEmpty();
+        assertThat(service.accessOriginalUrl("prv0001", owner.getId())).contains("https://example.com/p");
     }
 
     @Test
@@ -165,6 +200,7 @@ class ShortUrlServiceTest {
         service.deleteShortUrls(List.of(1L));
 
         verify(shortUrlRepository).deleteAll(List.of(mine));
+        verify(linkCache).evictAfterCommit("mine01");
     }
 
     @Test
@@ -183,6 +219,7 @@ class ShortUrlServiceTest {
         service.updateShortUrl(1L, new UpdateShortUrlCmd(true, Expiry.KEEP, null));
 
         assertThat(shortUrl.getIsPrivate()).isTrue();
+        verify(linkCache).evictAfterCommit("mine01");
     }
 
     @Test

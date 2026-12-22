@@ -5,6 +5,7 @@ import com.darshangohil.urlshortener.domain.entities.ShortUrl;
 import com.darshangohil.urlshortener.domain.exception.InvalidUrlException;
 import com.darshangohil.urlshortener.domain.exception.ShortUrlNotFoundException;
 import com.darshangohil.urlshortener.domain.models.AuditAction;
+import com.darshangohil.urlshortener.domain.models.CachedLink;
 import com.darshangohil.urlshortener.domain.models.CreateShortUrlCmd;
 import com.darshangohil.urlshortener.domain.models.OwnerFilter;
 import com.darshangohil.urlshortener.domain.models.PagedResult;
@@ -60,6 +61,7 @@ public class ShortUrlService {
     private final UserRepository userRepository;
     private final AuditLog auditLog;
     private final ClickCounter clickCounter;
+    private final LinkCache linkCache;
     private final UrlSafetyPolicy urlSafetyPolicy;
 
     public ShortUrlService(ShortUrlRepository shortUrlRepository,
@@ -68,7 +70,8 @@ public class ShortUrlService {
                            UrlExistenceValidator urlExistenceValidator, UserRepository userRepository,
                            AuditLog auditLog,
                            UrlSafetyPolicy urlSafetyPolicy,
-                           ClickCounter clickCounter) {
+                           ClickCounter clickCounter,
+                           LinkCache linkCache) {
         this.shortUrlRepository = shortUrlRepository;
         this.entityMapper = entityMapper;
         this.properties = properties;
@@ -77,6 +80,7 @@ public class ShortUrlService {
         this.auditLog = auditLog;
         this.urlSafetyPolicy = urlSafetyPolicy;
         this.clickCounter = clickCounter;
+        this.linkCache = linkCache;
     }
 
     public PagedResult<ShortUrlDto> findAllPublicShortUrls(int pageNo) {
@@ -177,32 +181,24 @@ public class ShortUrlService {
      * the link is private and {@code userId} is not its owner. These cases deliberately
      * look alike to the caller, so a private key cannot be confirmed by probing for it.
      *
+     * <p>Checks the Redis cache before the database, and runs without a transaction so a
+     * cache hit never takes a database connection: cached links keep redirecting while
+     * the database is down.
+     *
      * @param userId the viewer, or {@code null} for an anonymous visitor
      */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Optional<String> accessOriginalUrl(String shortKey, Long userId) {
-        return shortUrlRepository.findByShortKey(shortKey)
-                .filter(shortUrl -> shortUrl.getExpiresAt() == null
-                        || shortUrl.getExpiresAt().isAfter(Instant.now()))
-                .filter(shortUrl -> !Boolean.TRUE.equals(shortUrl.getDisabled()))
-                .filter(shortUrl -> isVisibleTo(shortUrl, userId))
-                .map(shortUrl -> {
-                    clickCounter.record(shortUrl.getId());
-                    return shortUrl.getOriginalUrl();
-                });
-    }
-
-    /**
-     * Public links are visible to everyone. Note the {@code TRUE.equals} rather than a
-     * null check: {@code isPrivate} is non-null and {@code false} for a public link, so
-     * testing "not null" would lock every link to its creator.
-     */
-    private boolean isVisibleTo(ShortUrl shortUrl, Long userId) {
-        if (!Boolean.TRUE.equals(shortUrl.getIsPrivate())) {
-            return true;
+        Optional<CachedLink> link = linkCache.get(shortKey);
+        if (link.isEmpty()) {
+            link = shortUrlRepository.findByShortKey(shortKey).map(CachedLink::from);
+            link.ifPresent(found -> linkCache.put(shortKey, found));
         }
-        return userId != null
-                && shortUrl.getCreatedBy() != null
-                && Objects.equals(shortUrl.getCreatedBy().getId(), userId);
+        return link.filter(found -> found.resolvesFor(userId, Instant.now()))
+                .map(found -> {
+                    clickCounter.record(found.id());
+                    return found.originalUrl();
+                });
     }
 
     /** One short URL, for its owner or an admin, e.g. to fill in the edit form. */
@@ -233,6 +229,7 @@ public class ShortUrlService {
         }
         auditLog.record(AuditAction.LINK_EDITED, id,
                 describeEdit(shortUrl, wasPrivate, oldExpiry));
+        linkCache.evictAfterCommit(shortUrl.getShortKey());
         return entityMapper.toShortUrlDto(shortUrl);
     }
 
@@ -246,6 +243,7 @@ public class ShortUrlService {
     public ShortUrlDto setDisabled(Long id, boolean disabled) {
         ShortUrl shortUrl = findOrThrow(id);
         shortUrl.setDisabled(disabled);
+        linkCache.evictAfterCommit(shortUrl.getShortKey());
         auditLog.record(disabled ? AuditAction.LINK_DISABLED : AuditAction.LINK_ENABLED, id,
                 shortUrl.getShortKey() + " → " + shortUrl.getOriginalUrl());
         return entityMapper.toShortUrlDto(shortUrl);
@@ -272,6 +270,7 @@ public class ShortUrlService {
         shortUrls.forEach(shortUrl -> auditLog.record(AuditAction.LINK_DELETED, shortUrl.getId(),
                 shortUrl.getShortKey() + " → " + shortUrl.getOriginalUrl()));
         shortUrlRepository.deleteAll(shortUrls);
+        shortUrls.forEach(shortUrl -> linkCache.evictAfterCommit(shortUrl.getShortKey()));
     }
 
     private static final DateTimeFormatter AUDIT_TIME =
